@@ -23,7 +23,7 @@ All runs use simulated incremental encoders (8000 counts per revolution).
 gabonst_mrk.py      model: trajectory, controller, robot, encoder, GABONST, AC-proj, simulate()
 experiments.py      50-run comparison (nominal) and adaptation-gain sweep (sweep)
 make_figures.py     figures of Section 5 and the values of the comparison table
-data/initPopMRK100.mat  initial GA populations (16 individuals x 100 runs)
+data/initPop100.mat initial GA populations (16 individuals x 100 runs)
 results/            results used in the paper (CSV, JSON summaries, time histories in NPZ)
 figures/            figures of Section 5 (PDF)
 ```
@@ -83,7 +83,7 @@ All indicators are averaged over both wheels.
 ### Common random numbers
 
 Run `r` uses, for every method, the same initial population (column `r` of
-`data/initPopMRK100.mat`), the same random stream of the genetic algorithm
+`data/initPop100.mat`), the same random stream of the genetic algorithm
 (`numpy.random.default_rng(10000 + r)`) and the same encoder phase
 (`default_rng(20000 + r)`). Differences between the methods are therefore not caused by
 different random draws. The nominal comparison uses runs 0–49 and the gain sweep runs 50–69.

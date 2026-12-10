@@ -7,7 +7,7 @@ Methods:
 All runs use encoder measurements (8000 counts per revolution).
 
 Common random numbers: run r uses, for every method, the same initial
-population (column r of data/initPopMRK100.mat), the same GA random stream
+population (column r of data/initPop100.mat), the same GA random stream
 (seed 10000 + r) and the same encoder phase (seed 20000 + r).
 
 Usage:
@@ -32,7 +32,7 @@ from gabonst_mrk import Params, GABONST, ACProj, simulate
 
 HERE = Path(__file__).parent
 RES = HERE / "results"
-INIT = sio.loadmat(HERE / "data" / "initPopMRK100.mat")["initGApop100"][:, 0, :]  # 16 x 100
+INIT = sio.loadmat(HERE / "data" / "initPop100.mat")["initGApop100"][:, 0, :]  # 16 x 100
 
 ENC_CPR = 8000
 JUMPS = [5.0, 8.0, 12.0, 15.0, 19.0]  # parameter changes; 19 s = end of the excited interval
