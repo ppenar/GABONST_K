@@ -13,7 +13,8 @@ population (column r of data/initPop100.mat), the same GA random stream
 Usage:
     python experiments.py nominal   # 50 runs (r = 0..49), P h = 1.5   -> Table, Figs.
     python experiments.py sweep     # gain sweep, runs r = 50..69      -> gain_sensitivity
-Results are written to results/.
+Results are written to results/. The rate-limited and normalised baselines of
+Section 5.3 are in baselines.py.
 """
 from __future__ import annotations
 

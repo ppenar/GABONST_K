@@ -1,7 +1,7 @@
-"""Figures and the comparison table of Section 5 (from results/ of experiments.py).
+"""Figures and tables of Section 5 (from results/ of experiments.py and baselines.py).
 
 Usage: python make_figures.py
-Output: figures/*.pdf and the values of the comparison table (printed).
+Output: figures/*.pdf and the values of the tables (printed).
 """
 import csv
 import json
@@ -114,26 +114,41 @@ def fig_estimates(run=0):
     plt.close(fig)
 
 
+P_STABLE = 4.5    # stability limit of the explicit law (results/stab_summary.json)
+STY = {           # gain-sensitivity figure
+    "GABONST-K": dict(c="#257de0", ls="-",  m="o"),
+    "GABONST-0": dict(c="#00b894", ls="-.", m="^"),
+    "AC-proj":   dict(c="#f47230", ls="--", m="s"),
+    "AC-sat":    dict(c="#6a4ce2", ls=":",  m="v"),
+    "AC-sat-s":  dict(c="#191919", ls="-",  m="D"),
+}
+
+
 def fig_sensitivity():
     """Mean RMSE of s (a) and std of the estimate (b) versus the adaptation gain P h."""
-    summ = json.load(open(RES / "sweep_summary.json"))
-    fig, ax = plt.subplots(1, 2, figsize=(7.0, 2.6))
-    for m in ORDER:
+    summ = json.load(open(RES / "sweep_summary.json")) + json.load(open(RES / "baselines_sweep_summary.json"))
+    fig, ax = plt.subplots(1, 2, figsize=(7.0, 2.7))
+    for m, st in STY.items():
         d = sorted([x for x in summ if x["method"] == m], key=lambda x: x["P"])
         P = [x["P"] for x in d]
-        ax[0].errorbar(P, [x["rmse_s_mean"] for x in d], yerr=[x["rmse_s_std"] for x in d],
-                       color=COL[m], ls=LS[m], marker=MK[m], ms=4, capsize=2, label=m)
-        ax[1].plot(P, [x["std_par_mean"] for x in d], color=COL[m], ls=LS[m],
-                   marker=MK[m], ms=4, label=m)
+        for a_, key in zip(ax, ("rmse_s", "std_par")):
+            a_.plot(P, [x[key + "_mean"] for x in d], color=st["c"], ls=st["ls"], marker=st["m"],
+                    ms=3.5, label=m)
     for a_ in ax:
-        a_.set_xscale("log"); a_.set_xlabel(r"adaptation gain $Ph$")
-    ax[1].set_yscale("log")
+        a_.set_xscale("log")
+        a_.set_yscale("log")
+        a_.set_xlabel(r"adaptation gain $\mathbf{P}h$")
+        a_.axvline(P_NOMINAL, color="#888888", lw=0.7, ls=":")
+        a_.axvspan(P_STABLE, 1500, color="#efefef", zorder=0, lw=0)
+        a_.set_xlim(0.04, 1500)
+    ax[0].text(25, ax[0].get_ylim()[0] * 1.15, "explicit law\nunstable", fontsize=7.5,
+               color="#555555", ha="center", va="bottom")
     ax[0].set_ylabel(r"mean RMSE of $\mathbf{s}$")
     ax[1].set_ylabel(r"std of $\hat{a}$ (constant $a$)")
     for a_, lab in zip(ax, "ab"):
         a_.text(-0.16, 1.02, f"{lab})", transform=a_.transAxes)
     h, l = ax[0].get_legend_handles_labels()
-    fig.legend(h, l, loc="upper center", ncol=3, bbox_to_anchor=(0.5, 1.04))
+    fig.legend(h, l, loc="upper center", ncol=len(STY), bbox_to_anchor=(0.5, 1.04))
     fig.tight_layout(rect=(0, 0, 1, 0.92))
     fig.savefig(FIG / "gain_sensitivity.pdf")
     plt.close(fig)
@@ -165,19 +180,36 @@ def fig_best_run_signals():
     return run, float(np.abs(o["s"]).max())
 
 
-def table():
-    """Values of the comparison table: mean (std) over 50 runs."""
-    summ = {d["method"]: d for d in json.load(open(RES / "nominal_summary.json"))}
+def _print_rows(summ, methods, title):
+    print(f"\n{title}")
     print(f"{'Method':10s} {'RMSE_s':>16s} {'RMSE_a':>16s} {'sigma_a':>16s} {'t_est [ms]':>10s}")
-    for m in ["GABONST-K", "GABONST-0", "AC-proj"]:
+    for m in methods:
         d = summ[m]
         print(f"{m:10s}" + "".join(f" {d[k + '_mean']:8.3f} ({d[k + '_std']:.3f})"
                                     for k in ("rmse_s", "rmse_par", "std_par"))
               + f" {d['t_est_ms_mean']:10.3f}")
 
 
+def tables():
+    """Values of the tables of Section 5: mean (std) over 50 runs."""
+    nom = {d["method"]: d for d in json.load(open(RES / "nominal_summary.json"))}
+    _print_rows(nom, ["GABONST-K", "GABONST-0", "AC-proj"], "Comparison of the adaptation methods (Ph = 1.5)")
+    st = json.load(open(RES / "step.json"))["table"]
+    print("\nEffective step of the GABONST-K estimate per sampling period h (runs 50-69)")
+    print(f"{'Ph':>7s} {'median|da|':>11s} {'vbar':>8s} {'vbar,hi':>8s} {'vbar,lo':>8s}")
+    for P, d in st.items():
+        print(f"{float(P):7.1f} {d['median_abs_step']:11.4f} {d['vbar']:8.4f} {d['vbar_hi']:8.4f} {d['vbar_lo']:8.4f}")
+    nom.update({d["method"]: d for d in json.load(open(RES / "baselines_nominal_summary.json"))})
+    _print_rows(nom, ["GABONST-K", "AC-sat", "AC-sat-s", "AC-nlms", "AC-ng", "AC-proj"],
+                "Comparison with the rate-limited and normalised laws (Ph = gamma = mu = 1.5)")
+    print("\nAC-proj, mean RMSE of s on the dense gain grid (runs 50-69)")
+    for d in sorted(json.load(open(RES / "stab_summary.json")), key=lambda x: x["P"]):
+        print(f"  Ph = {d['P']:4.1f}: {d['rmse_s_mean']:.4f}")
+    print()
+
+
 if __name__ == "__main__":
-    table()
+    tables()
     fig_runs_gabonst_k()
     fig_fitness()
     fig_estimates()

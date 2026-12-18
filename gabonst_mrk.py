@@ -12,7 +12,7 @@ The model is a Python implementation of the authors' MATLAB/Simulink model:
   stages;
 * the desired wheel accelerations are obtained by a backward difference over
   the last major step (as in the Simulink Derivative block);
-* the estimator (GABONST or the explicit adaptation law) runs once per step h
+* the estimator (GABONST or one of the explicit adaptation laws) runs once per step h
   and its estimate is held constant over the step (zero-order hold);
 * GABONST performs ``n_iter`` = 3 iterations per step; the estimate is the best
   individual of the population evaluated in the last iteration;
@@ -276,8 +276,9 @@ class GABONST:
                     if self._fit(prev, pm) >= fbest:
                         newPop[i, :2] = pm
                     else:
-                        # ... otherwise a new random individual, U(0.9 a, 1.1 a)
-                        newPop[i, :2] = 0.9 * p.a56 + 0.2 * p.a56 * R.random()
+                        # ... otherwise a new random individual drawn uniformly from the
+                        # admissible set A = [clip_lo, clip_hi] (one common value for a5 = a6)
+                        newPop[i, :2] = p.clip_lo + (p.clip_hi - p.clip_lo) * R.random()
             newPop[i, :2] = np.clip(newPop[i, :2], p.clip_lo, p.clip_hi)
         self.pop = newPop
         j = int(np.argmax(fit))
@@ -302,6 +303,74 @@ class ACProj:
         p = self.p
         a = a_hat_km1 + self.P * np.tanh(p.cF * qp) * s
         return np.clip(a, p.clip_lo, p.clip_hi), np.nan
+
+
+# ----------------------------------------------------------------------------
+# Rate-limited and normalised explicit laws (Section 5.3)
+# ----------------------------------------------------------------------------
+# GABONST estimates one common value a5 = a6, so these baselines are subject to
+# the same constraint. With Q = q I, the minimiser of the adaptation criterion on
+# the line a5 = a6 is the mean of the two components of the explicit law:
+#     g_k = mean_i( tanh(cF * qp_i) * s_i ),   d_k = P h g_k.
+def _g(p: Params, qp, s):
+    W = np.tanh(p.cF * qp)
+    return W, float(np.mean(W * s))
+
+
+class ACSat:
+    """Increment-saturated explicit law (AC-sat, AC-sat-s):
+        a_hat_k = Pi_A( a_hat_{k-1} + sat(P h g_k, Delta_max) ).
+
+    ``delta_lo is None``  -> AC-sat:   constant limit Delta_max = delta_hi;
+    otherwise             -> AC-sat-s: Delta_max = delta_hi for ||s|| > s_thr
+                                       and delta_lo for ||s|| <= s_thr
+                                       (threshold of the knowledge-based rules).
+    """
+
+    def __init__(self, p: Params, P: float, delta_hi: float, delta_lo: float | None = None):
+        self.p, self.P = p, P
+        self.dhi = delta_hi
+        self.dlo = delta_hi if delta_lo is None else delta_lo
+        self.n = 0        # number of updates
+        self.n_sat = 0    # number of saturated updates
+
+    def step(self, qp, s, a_hat_km1):
+        p = self.p
+        d = self.P * _g(p, qp, s)[1]
+        dm = self.dhi if np.linalg.norm(s) > p.s_thr else self.dlo
+        self.n += 1
+        if abs(d) > dm:
+            self.n_sat += 1
+            d = float(np.sign(d) * dm)
+        a = float(np.mean(a_hat_km1)) + d
+        return np.clip(np.array([a, a]), p.clip_lo, p.clip_hi), np.nan
+
+
+class ACNorm:
+    """Normalised explicit laws.
+
+    ``mode="nlms"`` (AC-nlms, regressor normalisation, gain gamma):
+        a_hat_k = Pi_A( a_hat_{k-1} + gamma g_k / (1 + ||Y_k||^2) ),
+        ||Y_k||^2 = sum_i tanh^2(cF * qp_i);
+    ``mode="ng"`` (AC-ng, gradient normalisation, dimensionless gain mu):
+        a_hat_k = Pi_A( a_hat_{k-1} + mu vbar g_k / (eps + |g_k|) ),
+        vbar = effective step of GABONST-K, eps = 0.1.
+    """
+
+    def __init__(self, p: Params, mode: str, gain: float, vbar: float | None = None, eps: float = 0.1):
+        if mode not in ("nlms", "ng"):
+            raise ValueError(mode)
+        self.p, self.mode, self.gain, self.vbar, self.eps = p, mode, gain, vbar, eps
+
+    def step(self, qp, s, a_hat_km1):
+        p = self.p
+        W, g = _g(p, qp, s)
+        if self.mode == "nlms":
+            d = self.gain * g / (1.0 + float(W @ W))
+        else:
+            d = self.gain * self.vbar * g / (self.eps + abs(g))
+        a = float(np.mean(a_hat_km1)) + d
+        return np.clip(np.array([a, a]), p.clip_lo, p.clip_hi), np.nan
 
 
 # ----------------------------------------------------------------------------
